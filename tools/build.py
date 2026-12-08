@@ -24,6 +24,12 @@ for key, val in {
 assert src.count('"%%EDITION%%"') == 1
 
 art = src.replace('"%%EDITION%%"', '"artifact"')
+# claude.ai asks every artifact for a short description of itself (what it is, what you do in it, how it looks), after its title
+SEARCH = ("A top-down ant colony to play with: drop crumbs, lead and scatter the ants, let in a spider or an anteater, and watch scent trails form. "
+          "A side panel lets you talk with Aunt Hillary, the talking colony from Gödel, Escher, Bach, and a Science lab runs experiments with charts. "
+          "Drawn ants on warm sandy ground; an ant farm or colony simulator.")
+assert art.count("</title>") == 1 and len(SEARCH) < 600
+art = art.replace("</title>", '</title>\n<meta name="claude:search" content="%s">' % SEARCH)
 (root / "ant-playground.html").write_text(art, encoding="utf-8")
 print("wrote ant-playground.html", len(art) // 1024, "KB")
 
