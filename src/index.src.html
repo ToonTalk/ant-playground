@@ -1709,7 +1709,7 @@ const PROVIDERS = {
   },
 };
 const ai = { provider: "", keys: {}, models: {}, remember: false };
-let sampleFn = null, samplePromise = null, nanoState = "unavailable";
+let sampleFn = null, samplePromise = null, sampleAnswered = false, nanoState = "unavailable";
 try {
   const a = JSON.parse(localStorage.getItem(AI_STORE) || "null");
   if (a && PROVIDERS[a.provider] && !PROVIDERS[a.provider].keyless) ai.provider = a.provider;
@@ -1730,7 +1730,14 @@ const NANO_OPTIONS = { expectedInputs: [{ type: "text", languages: ["en"] }], ex
 async function setupAI() {
   if (EDITION === "artifact") {
     ai.provider = "claude";
-    samplePromise = (async () => { try { return window.claude?.use ? await withTimeout(window.claude.use("sample"), 12000) : null; } catch { return null; } })();
+    samplePromise = (async () => {
+      try {
+        if (!window.claude?.use) return null;
+        const f = await withTimeout(window.claude.use("sample"), 12000);
+        sampleAnswered = true;                 // claude.ai answered, with Claude or with no
+        return f || null;
+      } catch { return null; }
+    })();
     sampleFn = await samplePromise;
   } else {
     const LM = nanoApi();
@@ -1738,6 +1745,18 @@ async function setupAI() {
     if (!ai.provider || (ai.provider === "nano" && nanoState === "unavailable")) ai.provider = nanoState !== "unavailable" ? "nano" : "anthropic";
   }
   buildSettings();
+}
+
+// A claude.ai artifact that will NOT lend Claude to this visitor. claude.ai serves the sample capability only to people
+// the artifact is shared with by name; someone who opened it from the public link gets null (Ken measured it, 8 December
+// 2026, and claude.ai's Share panel says so). Nothing else can reach an AI from inside the artifact, so the page says why
+// and where she does talk. The owner, people it is shared with, and the site never see this.
+const sampleWithheld = () => EDITION === "artifact" && sampleAnswered && !sampleFn && typeof window.claude?.use === "function";
+const KEN_EMAIL = "toontalk@gmail.com";
+function withheldNote() {
+  const a = (href, text) => `<a href="${href}" target="_blank" rel="noopener">${text}</a>`;
+  return `<p>You opened this from its public link. claude.ai lets Claude play Aunt Hillary and the lab guide with no key only for people the page is shared with by name. Ken Kahn will share it with you: email him at ${a("mailto:" + KEN_EMAIL, KEN_EMAIL)}.</p>`
+    + `<p>To talk with her right now, use ${a("https://toontalk.github.io/ant-playground/", "the web version")}, with your own key or the AI built into desktop Chrome or Edge.</p>`;
 }
 
 async function askNano(system, prompt, opts) {
@@ -1982,7 +2001,8 @@ async function speak(q, cue, onDone) {
     if (voiceOut) voiceOut.end(text); else say(text, !!q);
   } catch (e) {
     el.classList.remove("thinking"); el.classList.add("err");
-    body.textContent = aiError(e);
+    if (e?.code === "no_sample" && sampleWithheld()) body.innerHTML = withheldNote();
+    else body.textContent = aiError(e);
     if (e?.code === "no_key" || e?.code === "bad_key" || e?.code === "bad_model" || e?.code === "no_nano") showSettings(true);
     if (q) chat.pop();
     text = null;
@@ -2352,6 +2372,12 @@ $("g-gear").onclick = () => showSettings($("g-settings").style.display === "none
 function buildSettings() {
   const box = $("g-settings");
   if (EDITION === "artifact") {
+    if (sampleWithheld()) {                     // a visitor from the public link: say so where the AI is explained, open
+      box.innerHTML = withheldNote();
+      box.style.display = ""; $("g-gear").setAttribute("aria-expanded", "true");
+      $("g-gear").title = "Why Aunt Hillary can't talk to you here, and where she can";
+      return;
+    }
     box.innerHTML = sampleFn
       ? "<p>Aunt Hillary speaks through Claude, using your own claude.ai account. The first time you ask, claude.ai asks your permission.</p>"
       : "<p>Aunt Hillary speaks through Claude on your claude.ai account, and that isn't available here (for example when you're signed out). Sign in to claude.ai, then press your browser's reload button.</p>";
@@ -2854,7 +2880,8 @@ async function labAsk(q) {
     labChat.push({ who: "guide", text });
   } catch (e) {
     el.classList.remove("thinking"); el.classList.add("err");
-    body.textContent = aiError(e) + (e?.code === "no_key" || e?.code === "bad_key" || e?.code === "no_nano" ? " AI settings are in Aunt Hillary's panel on the Colony page." : "");
+    if (e?.code === "no_sample" && sampleWithheld()) body.innerHTML = withheldNote();
+    else body.textContent = aiError(e) + (e?.code === "no_key" || e?.code === "bad_key" || e?.code === "no_nano" ? " AI settings are in Aunt Hillary's panel on the Colony page." : "");
     labChat.pop(); text = null;
   }
   $("s-log").scrollTop = $("s-log").scrollHeight;
